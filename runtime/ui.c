@@ -374,6 +374,9 @@ void ui_init(void) {
                      !getenv("SDL_VIDEO_DRIVER");
     if (steam_x11) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
 #endif
+#ifdef __ANDROID__
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) FATAL("SDL_Init: %s\n", SDL_GetError());
 #if defined(__linux__) && !defined(__ANDROID__)
     if (steam_x11)
