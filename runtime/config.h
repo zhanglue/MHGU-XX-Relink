@@ -51,6 +51,7 @@ typedef struct {
     int vsync;                // 1: present without tearing (mailbox / FIFO, at most the refresh rate), 0: immediate
     int msaa;                 // samples of the 3D scene: 1 (off), 2, 4, 8
     int fxaa;                 // the game's own FXAA pass: 1 on, 0 off
+    char controller_map[256]; // Calibrated device -> game-standard controls, ControllerMapV2.
     int face_buttons;         // FACE_*: controller face buttons by position (the Switch layout) or by their labels
     int stick_deadzone[2];    // [Controls] Left/RightStickDeadzone: the tilt (percent) a controller's stick starts at
                               // (runtime/host_input.c); 39 is the game's own
@@ -280,6 +281,7 @@ float config_live_draw_distance(void);
 int config_live_fxaa(void);
 int config_live_msaa(void);
 int config_live_vsync(void);
+void config_live_controller_map(char *out, int size);
 int config_live_face_buttons(void);
 int config_live_stick_deadzone(int stick);  // [Controls] Left/RightStickDeadzone (0 left, 1 right; percent)
 int config_live_controller(char *buf, size_t size);  // [Controls] Controller (any thread): its value, and a number that

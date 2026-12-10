@@ -1,6 +1,7 @@
 // Host-only persistence regression test. No game files or live save are used.
 // clang -Iruntime tests/test_settings.c runtime/config.c runtime/config_store.c -lSDL3 -o test-settings.exe
 #include "config.h"
+#include "controller_map.h"
 #include "menu_confirm.h"
 #include "settings_locale.h"
 #include <SDL3/SDL.h>
@@ -284,6 +285,18 @@ int main(int argc, char **argv) {
     g_config = initial; config_load();
     assert(config_editable().binds[BIND_B][0] == SDL_SCANCODE_F && !config_editable().binds[BIND_B][1]);
     assert(config_editable().binds[BIND_RSTICK][1] == SDL_SCANCODE_RALT);
+    // Unified controller profiles persist and reject duplicate/invalid sources atomically.
+    c=config_editable();
+    ControllerMap profile; controller_map_identity(&profile,"0500d4300140000028040000ffff3f00");
+    assert(controller_map_bind(&profile,CM_A,CM_B+1));
+    controller_map_format(&profile,c.controller_map,sizeof c.controller_map);
+    assert(config_save(&c,error,sizeof error));
+    char live_map[256]; config_live_controller_map(live_map,sizeof live_map);
+    assert(!strcmp(live_map,c.controller_map));
+    g_config=initial; config_load();
+    Config map_loaded=config_editable(); assert(!strcmp(map_loaded.controller_map,c.controller_map));
+    strcpy(map_loaded.controller_map,"broken"); assert(!config_save(&map_loaded,error,sizeof error));
+    config_live_controller_map(live_map,sizeof live_map); assert(!strcmp(live_map,c.controller_map));
     remove(path);
     // A new player (no file yet): the menu in the system's language, when the menu has it, written to the new file;
     // a file that is there keeps its own (English above, with no Language line)

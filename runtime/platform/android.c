@@ -21,6 +21,7 @@
 
 #include "android_files.h"
 #include "config.h"
+#include "controller_map.h"
 #include "modorder.h"
 #include "rt.h"
 
@@ -434,4 +435,20 @@ int android_temperature(void) {
         if (t) SDL_DetachThread(t);
     }
     return SDL_GetAtomicInt(&temp_battery);
+}
+
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeRelinkBack(JNIEnv *env,jclass cls) {
+    (void)env; (void)cls;
+    SDL_Event e={0}; e.type=SDL_EVENT_KEY_DOWN; e.key.scancode=SDL_SCANCODE_AC_BACK; e.key.down=true;
+    SDL_PushEvent(&e); e.type=SDL_EVENT_KEY_UP; e.key.down=false; SDL_PushEvent(&e);
+}
+JNIEXPORT jint JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeControllerDialog(JNIEnv *env,jclass cls,jint key) {
+    (void)env; (void)cls;
+    switch(key) {
+    case 96:return host_controller_dialog_control(CM_B);
+    case 97:return host_controller_dialog_control(CM_A);
+    case 99:return host_controller_dialog_control(CM_Y);
+    case 100:return host_controller_dialog_control(CM_X);
+    default:return -1;
+    }
 }
