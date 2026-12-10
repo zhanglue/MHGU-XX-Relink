@@ -1550,9 +1550,21 @@ void config_load(void) {
     // Keep Auto/Desktop and file values, rather than persisting temporary environment overrides.
     render_auto = !g_config.render_w;
     config_store_loaded(&g_config);
+#ifdef __ANDROID__
+    // Android fullscreen follows the active display mode, including user-selected resolution.
+    const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+    if (!dm) dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+#else
     const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+#endif
     // (in pixels: on a scaled Wayland desktop, SDL's size is the logical one, 1280x800 at density 2 on a 2560x1600 screen)
     desktop_w = dm ? (int)lround(dm->w * dm->pixel_density) : 1920, desktop_h = dm ? (int)lround(dm->h * dm->pixel_density) : 1080;
+#ifdef __ANDROID__
+    // The activity is landscape-only; display modes may still report the natural portrait orientation.
+    if (desktop_h > desktop_w) { int tmp = desktop_w; desktop_w = desktop_h; desktop_h = tmp; }
+    LOG("[config] Android display %dx%d (mode %dx%d, pixel density %.3f)\n",
+        desktop_w, desktop_h, dm ? dm->w : 0, dm ? dm->h : 0, dm ? dm->pixel_density : 0.0f);
+#endif
     if (!g_config.width) g_config.width = desktop_w, g_config.height = desktop_h;
 
     const char *e = getenv("MHGU_WINDOW");
@@ -1598,14 +1610,20 @@ void config_load(void) {
 
     int tw = g_config.width, th = g_config.height;  // (Borderless shows the image at the desktop size)
     if (g_config.display_mode == DISPLAY_BORDERLESS) tw = tw < desktop_w ? tw : desktop_w, th = th < desktop_h ? th : desktop_h;
-    // The picture's shape: the window's or AspectRatio's, at least 16:10. The game lays its HUD out for 16:9, which
-    // still fits down to 16:10 (a little flatter, nvn/vulkan/exec.c), so a narrower window (4:3) shows 16:10 with bars.
+    // The picture follows the window or AspectRatio. Android supports screens down to 4:3;
+    // desktop retains its 16:10 minimum. HUD proportions and anchors are handled in nvn/vulkan/exec.c.
     // Wider than 16:9 shows more to the sides, 16:9 to 16:10 more above and below (camera_fovy, gen.py PATCHES).
     float aspect = g_config.aspect_ratio > 0 ? g_config.aspect_ratio : (float)tw / (float)th;
-    if (aspect < 1.6f - 0.005f) {
+#ifdef __ANDROID__
+    // The HUD already preserves its proportions and anchors vertically on narrower screens.
+    const float min_aspect = 4.0f / 3.0f;
+#else
+    const float min_aspect = 1.6f;
+#endif
+    if (aspect < min_aspect - 0.005f) {
         if (g_config.aspect_ratio > 0)
-            LOG("[config] AspectRatio %.3f is narrower than 16:10, which the HUD needs: using 16:10\n", aspect);
-        aspect = 1.6f;
+            LOG("[config] AspectRatio %.3f is below the supported minimum: using %.3f\n", aspect, min_aspect);
+        aspect = min_aspect;
     }
     if (fabsf(aspect - 16.0f / 9.0f) < 0.01f) aspect = 16.0f / 9.0f;  // (1366x768 and the like)
     if (render_auto && g_config.fsr && g_config.display_mode == DISPLAY_BORDERLESS && (tw < desktop_w || th < desktop_h)) {
