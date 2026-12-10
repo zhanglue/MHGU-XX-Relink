@@ -2,10 +2,12 @@
 #pragma once
 #include "actions.h"
 #include "config.h"
+#include "controller_map.h"
 #include <stdint.h>
 // The policy the host menus use: what the game's Confirm is bound to on the controller (runtime/actions.h), else the
 // [Controls] MenuConfirm setting
 static inline int menu_confirm_policy_now(void) {
+    if (host_controller_map_active()) return MENU_CONFIRM_ORIGINAL;
     int p = act_menu_confirm_policy();
     return p >= 0 ? p : config_live_menu_confirm();
 }

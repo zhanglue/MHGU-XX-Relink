@@ -1,6 +1,7 @@
 // Controller navigation exercised against the real ImGui frame loop.
 #include "settings_panel.h"
 #include "config.h"
+#include "controller_map.h"
 #include "app_actions.h"
 #include "actions.h"
 #include "overlay.h"
@@ -23,6 +24,12 @@ extern "C" const char *g_game_dir = "obj/settings-test/game";  // (modorder.c co
 extern "C" volatile uint64_t g_present_count = 0;  // (runtime/ui.c's frame counter: config.c's model previews read it)
 extern "C" void ui_request_action(bool restart) { requested = restart ? 2 : 1; }
 extern "C" bool ui_action_failed(void) { return false; }
+static bool test_map_active, test_map_recording;
+static char test_map_guid[33];
+static int test_map_raw[CM_COUNT];
+extern "C" bool host_controller_map_active(void) { return test_map_active; }
+extern "C" void host_controller_capture(bool capture) { test_map_recording=capture; }
+extern "C" void host_controller_raw(int values[CM_COUNT],char guid[33]) { memcpy(values,test_map_raw,sizeof test_map_raw); memcpy(guid,test_map_guid,33); }
 extern "C" int host_input_last_device(void) { return 0; }
 extern "C" int host_input_sw_sources(int, int, int *, int) { return 0; }
 extern "C" int host_input_held(int *, int) { return 0; }
@@ -297,6 +304,27 @@ int main() {
     assert(!settings_panel_dirty() && opened);
     tab();
     selected("controller");
+    // A Select mapping row cannot collide with the page's Back action.
+    strcpy(test_map_guid,"0500d4300140000028040000ffff3f00");
+    down_to("device.map"); confirm(); selected("device.control.0");
+    down_to("device.control.9");
+    float mapping_scroll=ImGui::FindWindowByName("Settings##main")->Scroll.y;
+    confirm(); assert(test_map_recording);
+    idle(); test_map_raw[CM_SELECT]=32767; idle();
+    assert(!test_map_recording); test_map_raw[CM_SELECT]=0; idle(5);
+    selected("device.control.9");
+    assert(fabsf(ImGui::FindWindowByName("Settings##main")->Scroll.y-mapping_scroll)<1.f);
+    down_to("device.control.19"); confirm(); idle();
+    test_map_raw[CM_ZL]=32767; idle(); assert(test_map_recording);
+    test_map_raw[CM_ZL]=0; test_map_raw[CM_RY]=32767; idle(); assert(!test_map_recording);
+    test_map_raw[CM_RY]=0; idle(); selected("device.control.19");
+    press(ImGuiKey_End); ImGuiID last_mapping_row=ImGui::GetCurrentContext()->NavId;
+    down(); selected("device.control.0");
+    press(ImGuiKey_GamepadDpadUp); assert(ImGui::GetCurrentContext()->NavId==last_mapping_row);
+    down_to("device.reset"); confirm();
+    back(); selected("device.map");
+    test_map_guid[0]=0;
+    opened=false; frame(); opened=true; idle(); tab_to("controller");
     // The Keybinds submenu: a key chosen for B, then a mouse button as its second; the recomp's own keys refused
     press(ImGuiKey_Home);
     down_to("keybinds");

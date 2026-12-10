@@ -237,6 +237,12 @@ void overlay_menu_chord(void) {
 
 bool overlay_event(const SDL_Event *e) {
     if (!g_enabled) return false;
+#ifdef __ANDROID__
+    if((e->type==SDL_EVENT_KEY_DOWN || e->type==SDL_EVENT_KEY_UP) && e->key.scancode==SDL_SCANCODE_AC_BACK) {
+        if(e->type==SDL_EVENT_KEY_DOWN && !e->key.repeat) overlay_toggle_settings();
+        return true;
+    }
+#endif
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && settings_panel_key((int)e->key.scancode)) return true;
     if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && settings_panel_mouse(e->button.button)) return true;
     if (e->type == SDL_EVENT_MOUSE_WHEEL &&

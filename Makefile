@@ -290,6 +290,13 @@ test-settings: $(LIB_STAMPS)
 	$(CC) $(RTFLAGS) tests/test_settings.c runtime/config.c runtime/log.c runtime/config_store.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe) $(O)/settings-test/settings.ini
 
+# Device calibration and real SDL virtual-device integration, without game resources.
+.PHONY: test-controller-map
+test-controller-map: $(LIB_STAMPS)
+	@mkdir -p $(O)/settings-test
+	$(CC) $(RTFLAGS) tests/test_controller_map.c runtime/controller_map.c runtime/actions.c runtime/config.c runtime/log.c runtime/config_store.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-controller-map$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-controller-map$(if $(filter windows,$(PLATFORM)),.exe)
+
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
 test-sgsr2:
@@ -388,7 +395,7 @@ $(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
-$(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h
+$(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/controller_map_ui.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 

@@ -4,6 +4,7 @@
 #include "binding_view.h"
 #include "config.h"
 #include "menu_confirm.h"
+#include "controller_map.h"
 #include "settings_locale.h"
 #include "settings_icons.h"
 #include "app_actions.h"
@@ -39,7 +40,7 @@
 extern "C" const char *plat_utf8_path(const char *path, char *buf, size_t size);  // (runtime/platform.h)
 
 namespace {
-enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick };
+enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick, ControllerMap };
 enum class Command { None, Save };
 struct Row {
     std::string id, title, value;
@@ -403,6 +404,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(fxaa);
     SAME(fxaa_mode);
     SAME(face_buttons);
+    if(strcmp(a.controller_map,b.controller_map)) return false;
     SAME(stick_deadzone[0]);
     SAME(stick_deadzone[1]);
     SAME(kbm_prompts);
@@ -516,6 +518,7 @@ void push(View view, const std::string &first) {
     ImGui::ClearActiveID();
 }
 void pop() {
+    host_controller_capture(false);
     s.dropdown.open = false;
     if (s.origins.empty()) {
         s.view = View::Main;
@@ -1158,6 +1161,7 @@ void pad_pick_rows(std::vector<Row> &r) {
     }
     action(r, "padpick.cancel", tr("Cancel"), []() { pop(); });
 }
+#include "controller_map_ui.h"
 // The key that opens a line of chat; red when something else already uses it
 void chat_key_row(std::vector<Row> &rows) {
     Row r;
@@ -2192,6 +2196,7 @@ void reset_section() {
         SDL_strlcpy(c.audio_device, f.audio_device, sizeof c.audio_device);
         break;
     case 2:
+        SDL_strlcpy(c.controller_map,f.controller_map,sizeof c.controller_map);
         c.face_buttons = f.face_buttons;
         c.stick_deadzone[0] = f.stick_deadzone[0];
         c.stick_deadzone[1] = f.stick_deadzone[1];
@@ -2822,8 +2827,11 @@ std::vector<Row> main_rows() {
         break;
     case 2:
         controller_row(r);
+        action(r,"device.map",tr("Controller button mapping"),[]{ controller_editor={}; push(View::ControllerMap,"device.control.0"); });
+        r.back().help=tr("Define standard A/B/X/Y and other controls once for gameplay and Relink. A confirms; B returns.");
         add_choice(r, "face", "Face buttons", c.face_buttons, {tr("Position"), tr("Label")},
                    [](int v) { c.face_buttons = v; }, ini("FaceButtons"));
+        if(*c.controller_map) { r.back().enabled=false; r.back().value=tr("Defined by controller mapping"); }
         number(r, "stick.left", "Left stick dead zone (%)", &c.stick_deadzone[0], (int)lo("LeftStickDeadzone"),
                (int)hi("LeftStickDeadzone"), 1, ini("LeftStickDeadzone"));
         number(r, "stick.right", "Right stick dead zone (%)", &c.stick_deadzone[1], (int)lo("RightStickDeadzone"),
@@ -3023,6 +3031,7 @@ std::vector<Row> main_rows() {
         add_choice(r, "menu.confirm", "Confirm button (recomp)", c.menu_confirm,
                    {tr("Original"), tr("Bottom button"), tr("Right button")},
                    [](int v) { s.draft.menu_confirm = v; }, ini("MenuConfirm"));
+        if(*c.controller_map) { r.back().enabled=false; r.back().value=tr("A confirms / B returns"); }
         add_choice(r, "icons", "Button icons", c.button_icons, {"Xbox", "Switch", "PlayStation"},
                    [](int v) { c.button_icons = v; }, ini("ButtonIcons"));
         header(r, "general.header", tr("General"));
@@ -3289,6 +3298,8 @@ std::vector<Row> rows_for_view(bool *open) {
         action(r, "changelog.back", tr("Back"), []() { pop(); });
     } else if (s.view == View::OfflineFriends) {
         offline_friends_rows(r);
+    } else if (s.view == View::ControllerMap) {
+        controller_editor_rows(r);
     } else if (s.view == View::PadPick) {
         pad_pick_rows(r);
     } else if (s.view == View::KeyCapture && acts().capture >= 0) {
@@ -3394,6 +3405,7 @@ bool direction(ImGuiKey a, ImGuiKey b, ImGuiKey c) {
 }
 // list: a dropdown's choices (left / right do nothing there)
 void navigate(std::vector<Row> &rows, bool list = false) {
+    if(controller_editor_recording()) return;
     if (rows.empty())
         return;
     auto it =
@@ -3448,10 +3460,9 @@ void navigate(std::vector<Row> &rows, bool list = false) {
     if (delta) {
         if (line && ((dy > 0 && it->pair == 1) || (dy < 0 && it->pair == 2)))
             index += dy;
-        int next = std::clamp(index + delta, 0, (int)rows.size() - 1);
-        int step = delta > 0 ? 1 : -1;
-        while (next >= 0 && next < (int)rows.size() && !rows[next].enabled)
-            next += step;
+        int count=(int)rows.size(), step=delta>0?1:-1;
+        int next=((index+delta)%count+count)%count;
+        for(int scan=0;scan<count && !rows[next].enabled;scan++) next=(next+step+count)%count;
         if (line && next > 0 && next < (int)rows.size() && rows[next].pair == 2 && rows[next - 1].enabled)
             --next;
         if (next >= 0 && next < (int)rows.size())
@@ -3826,6 +3837,7 @@ void settings_panel(bool *open) {
         is_capturing = false;
         capture_mouse = false;
         capture_pad = false;
+        host_controller_capture(false);
         return;
     }
     if (!s.editing) {
@@ -3931,8 +3943,10 @@ void settings_panel(bool *open) {
         ImGui::SetScrollY(s.scroll);
         s.restore_scroll = false;
     }
-    if (request_back.exchange(false) || pressed(ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Escape))
-        ask_back(open);
+    if(request_back.exchange(false) || pressed(ImGuiKey_Escape) || pressed(ImGuiKey_GamepadFaceRight)) {
+        if(controller_editor_recording()) controller_editor_cancel();
+        else ask_back(open);
+    }
     if (s.view == View::Actions && !s.dropdown.open) {  // (what the list and the drawing show)
         if (pressed(ImGuiKey_GamepadR1))
             tab_step(1);
@@ -4056,7 +4070,8 @@ void settings_panel(bool *open) {
                             window->ClipRect.Max, true);
         clipped_body = true;
     } else {
-        std::string title = s.view == View::Keyboard ? s.keyboard.title
+        std::string title = s.view == View::ControllerMap ? tr("Controller button mapping")
+                            : s.view == View::Keyboard ? s.keyboard.title
                             : s.view == View::KeyCapture && acts().capture >= 0
                                 ? fmt(acts().dev == 0 ? "Press a controller button for: %s (Esc or wait: cancel)"
                                                       : "Press a key or mouse button for: %s (Esc: cancel)",

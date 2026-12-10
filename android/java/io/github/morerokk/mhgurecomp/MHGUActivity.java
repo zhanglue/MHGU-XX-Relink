@@ -32,6 +32,19 @@ import java.io.OutputStream;
 import org.libsdl.app.SDLActivity;
 
 public class MHGUActivity extends SDLActivity {
+    private static native void nativeRelinkBack();
+    private static native int nativeControllerDialog(int keycode);
+    @Override
+    public void onBackPressed() { try { nativeRelinkBack(); } catch (UnsatisfiedLinkError ignored) { } }
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) onBackPressed();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         if (saved == null) offerCrashLog();  // (before SDL starts the game, which starts log.txt over)
@@ -113,7 +126,18 @@ public class MHGUActivity extends SDLActivity {
             @Override
             public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
                 int id;
-                if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BUTTON_B) id = escapeId;
+                int mapped=nativeControllerDialog(keyCode);
+                if(mapped==-2) return true;
+                if(mapped==0) id=escapeId;
+                else if(mapped==1) {
+                    View focused=dialog.getCurrentFocus();
+                    if(focused instanceof Button) {
+                        if(event.getAction()==KeyEvent.ACTION_UP) focused.performClick();
+                        return true;
+                    }
+                    id=enterId;
+                }
+                else if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BUTTON_B) id = escapeId;
                 else if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                     View focus = dialog.getCurrentFocus();
                     if (focus instanceof Button) return false;  // (the focused button takes it)

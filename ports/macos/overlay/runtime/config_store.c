@@ -1,6 +1,7 @@
 // Atomic INI persistence and live settings. Cold boot state is never mutated;
 // each consumer reads hot values atomically on its own thread.
 #include "config.h"
+#include "controller_map.h"
 #include <SDL3/SDL.h>
 #include <ctype.h>
 #include <errno.h>
@@ -57,6 +58,7 @@ static SDL_AtomicInt live_stick_deadzone[2] = {{39}, {39}};
 static SDL_SpinLock live_controller_lock;  // [Controls] Controller (runtime/host_input.c)
 static char live_controller[sizeof saved.controller] = "Auto";
 static int live_controller_gen;
+static char live_controller_map[256];
 static SDL_AtomicInt live_kbm_prompts;
 static SDL_AtomicInt live_menu_confirm;
 static SDL_AtomicInt live_background = {1};
@@ -139,6 +141,11 @@ static void publish_live(const Config *c, bool all) {
         SDL_LockSpinlock(&live_controller_lock);
         SDL_strlcpy(live_controller, c->controller, sizeof live_controller);
         live_controller_gen++;
+        SDL_UnlockSpinlock(&live_controller_lock);
+    }
+    if (all || strcmp(c->controller_map,saved.controller_map)) {
+        SDL_LockSpinlock(&live_controller_lock);
+        SDL_strlcpy(live_controller_map,c->controller_map,sizeof live_controller_map);
         SDL_UnlockSpinlock(&live_controller_lock);
     }
     if (all || c->kbm_prompts != saved.kbm_prompts) SDL_SetAtomicInt(&live_kbm_prompts, c->kbm_prompts);
@@ -254,6 +261,9 @@ int config_live_fxaa(void) { return runtime_fsr ? 0 : SDL_GetAtomicInt(&live_fxa
 int config_live_msaa(void) { return runtime_fsr ? 1 : SDL_GetAtomicInt(&live_msaa); }
 int config_live_vsync(void) { return SDL_GetAtomicInt(&live_vsync); }
 int config_live_menu_confirm(void) { return SDL_GetAtomicInt(&live_menu_confirm); }
+void config_live_controller_map(char *out,int size) {
+    SDL_LockSpinlock(&live_controller_lock); SDL_strlcpy(out,live_controller_map,size); SDL_UnlockSpinlock(&live_controller_lock);
+}
 int config_live_face_buttons(void) { return SDL_GetAtomicInt(&live_face); }
 int config_live_stick_deadzone(int stick) { return SDL_GetAtomicInt(&live_stick_deadzone[stick != 0]); }
 int config_live_controller(char *buf, size_t size) {
@@ -441,6 +451,9 @@ static bool line_says(const Entry *e, const char *eq, const Config *c) {
     return config_parse(e->setting, v, &read) && config_equal(e->setting, &read, c);
 }
 bool config_save(const Config *c, char *error, size_t error_size) {
+    ControllerMap checked_map;
+    if (*c->controller_map && !controller_map_parse(c->controller_map,&checked_map))
+        return fail(error,error_size,"Invalid controller calibration.");
     if (!config_validate(c, error, error_size)) return false;
     static Entry entries[ENTRY_MAX];  // (big: off the stack)
     int n = 0;

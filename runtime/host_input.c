@@ -29,6 +29,7 @@
 #include "actions.h"
 #include "config.h"
 #include "menu_confirm.h"
+#include "controller_map.h"
 #include "forge.h"
 #include "hle/chat.h"
 #include "hle/input.h"
@@ -1448,7 +1449,7 @@ static const SDL_GamepadButton face_sdl[4] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAME
 // host_input_update does)
 static int face_switch_button(int i) {
     static const int switch_at[4] = {BTN_B, BTN_A, BTN_Y, BTN_X}, xbox_at[4] = {BTN_A, BTN_B, BTN_X, BTN_Y};
-    if (config_live_face_buttons() == FACE_LABEL && pad) {
+    if (!host_controller_map_active() && config_live_face_buttons() == FACE_LABEL && pad) {
         switch (SDL_GetGamepadButtonLabel(pad, face_sdl[i])) {
         case SDL_GAMEPAD_BUTTON_LABEL_A: return BTN_A;
         case SDL_GAMEPAD_BUTTON_LABEL_B: return BTN_B;
@@ -1468,9 +1469,9 @@ static bool act_phys_held(void *user, int code) {
         return now < wheel_until[code - KEY_WHEEL_UP] || now < act_wheel_until[code - KEY_WHEEL_UP];
     }
     if (code >= ACT_PAD && code < ACT_PAD + 0x80 && pad) {
-        if (code == ACT_PAD_LT) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
-        if (code == ACT_PAD_RT) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000;
-        return SDL_GetGamepadButton(pad, (SDL_GamepadButton)(code - ACT_PAD));
+        if (code == ACT_PAD_LT) return controller_axis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
+        if (code == ACT_PAD_RT) return controller_axis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000;
+        return controller_button(pad, (SDL_GamepadButton)(code - ACT_PAD));
     }
     return false;
 }
@@ -1586,6 +1587,7 @@ static void stick_deadzone(int *x, int *y, int percent) {
 }
 
 void host_input_update(void) {
+    controller_sample(pad);
     if (nscript < 0) script_parse();
     rumble_update();
     if (menuptr_take_confirm()) {  // (a menu's row clicked and now selected; held on: A held with it)
@@ -1639,7 +1641,7 @@ void host_input_update(void) {
             {SDL_GAMEPAD_BUTTON_LEFT_STICK, BTN_LSTICK}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, BTN_RSTICK},
         };
         for (unsigned i = 0; i < sizeof pad_buttons / sizeof *pad_buttons; i++)
-            if (SDL_GetGamepadButton(pad, pad_buttons[i].sdl)) b |= B(pad_buttons[i].btn);
+            if (controller_button(pad, pad_buttons[i].sdl)) b |= B(pad_buttons[i].btn);
         // face buttons: SDL names them by position (south, east, west, north). Settings FaceButtons: Position = the
         // Switch layout; Label = the letter on the button (PlayStation symbols as an Xbox pad's letters at that place)
         static const SDL_GamepadButton face[4] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST,
@@ -1647,7 +1649,7 @@ void host_input_update(void) {
         static const int switch_at[4] = {BTN_B, BTN_A, BTN_Y, BTN_X}, xbox_at[4] = {BTN_A, BTN_B, BTN_X, BTN_Y};
         static int old_face_mode = -1;
         static bool wait_face_release;
-        int face_mode = config_live_face_buttons();
+        int face_mode = host_controller_map_active() ? FACE_POSITION : config_live_face_buttons();
         if (old_face_mode >= 0 && old_face_mode != face_mode) wait_face_release = true;
         old_face_mode = face_mode;
         bool held_face = false;
@@ -1665,17 +1667,17 @@ void host_input_update(void) {
             }
             int semantic = btn == BTN_A ? 0 : btn == BTN_B ? 1 : btn == BTN_X ? 2 : 3;
             menu_positions[semantic] = i;
-            bool pressed = SDL_GetGamepadButton(pad, face[i]);
+            bool pressed = controller_button(pad, face[i]);
             held_face |= pressed;
             if (pressed && !wait_face_release) b |= B(btn);
         }
         if (!held_face) wait_face_release = false;
         overlay_face_positions(menu_positions);
-        if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000) b |= B(BTN_ZL);
-        if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000) b |= B(BTN_ZR);
+        if (controller_axis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000) b |= B(BTN_ZL);
+        if (controller_axis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000) b |= B(BTN_ZR);
         // sticks: SDL's y is down; the dead zones of the settings
-        int ax[4] = {SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY),
-                     SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)};
+        int ax[4] = {controller_axis(pad, SDL_GAMEPAD_AXIS_LEFTX), -controller_axis(pad, SDL_GAMEPAD_AXIS_LEFTY),
+                     controller_axis(pad, SDL_GAMEPAD_AXIS_RIGHTX), -controller_axis(pad, SDL_GAMEPAD_AXIS_RIGHTY)};
         stick_deadzone(&ax[0], &ax[1], config_live_stick_deadzone(0));
         stick_deadzone(&ax[2], &ax[3], config_live_stick_deadzone(1));
         lx += ax[0], ly += ax[1], rx += ax[2], ry += ax[3];
@@ -1686,9 +1688,9 @@ void host_input_update(void) {
             static int pax[6];
             uint64_t cb = 0;
             for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
-                if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)i)) cb |= 1ull << i;
+                if (controller_button(pad, (SDL_GamepadButton)i)) cb |= 1ull << i;
             int dax[6];
-            for (int i = 0; i < SDL_GAMEPAD_AXIS_COUNT; i++) dax[i] = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)i);
+            for (int i = 0; i < SDL_GAMEPAD_AXIS_COUNT; i++) dax[i] = controller_axis(pad, (SDL_GamepadAxis)i);
             for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
                 if ((cb ^ pbtn) & (1ull << i))
                     LOG("[paddebug] %s %s\n", SDL_GetGamepadStringForButton((SDL_GamepadButton)i),
